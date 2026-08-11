@@ -16,6 +16,17 @@ apply_if_config()
   then
     ovs-vsctl set port $target_interface_name tag=$OVS_VLAN_ID
   fi
+  # rc.network's boot-time pass never sees this late-enumerating USB NIC,
+  # so replicate its IPV6INIT handling here.
+  if [ -e "/proc/sys/net/ipv6/conf/${target_interface_name}/disable_ipv6" ]
+  then
+    if [[ -v IPV6INIT ]] && [ "$IPV6INIT" = "off" ]
+    then
+      echo 1 > /proc/sys/net/ipv6/conf/${target_interface_name}/disable_ipv6
+    else
+      echo 0 > /proc/sys/net/ipv6/conf/${target_interface_name}/disable_ipv6
+    fi
+  fi
   if [[ ! -v BOOTPROTO ]] || [ "$BOOTPROTO" = "dhcp" ]
   then
     synonet --dhcp $target_interface_name || true
@@ -54,8 +65,7 @@ save_vlan_interfaces()
   interface_name=$1
   config_dir=/etc/sysconfig/network-scripts
 
-  # Drop any previously-saved VLAN config whose live counterpart is gone
-  # (e.g. the user deleted the VLAN in DSM's UI).
+  # Drop stale saved configs whose live counterpart is gone.
   for saved_config in ${package_root}/etc/ifcfg-${interface_name}.*
   do
     [ -f "$saved_config" ] || continue
@@ -71,9 +81,7 @@ save_vlan_interfaces()
     [ -f "$vlan_config" ] || continue
     vlan_if_name=$(basename "$vlan_config" | sed 's/^ifcfg-//')
     cp "$vlan_config" "${package_root}/etc/ifcfg-${vlan_if_name}"
-    # The sub-interface disappears on its own once the parent goes down/is
-    # removed; only tear it down explicitly here so a plain module
-    # reload (parent stays present) doesn't leave a stale link behind.
+    # Only needed if the parent is still up (e.g. plain module reload).
     if [ -e "/sys/class/net/${vlan_if_name}" ]
     then
       ip link delete "$vlan_if_name" 2>/dev/null || true
@@ -86,11 +94,8 @@ restore_vlan_interfaces()
   interface_name=$1
   config_dir=/etc/sysconfig/network-scripts
 
-  # Only this specific parent's OVS membership matters, not whether OVS
-  # is enabled system-wide for some unrelated NIC. A VLAN sub-interface
-  # stacked directly on an OVS-enslaved port wouldn't see the right
-  # traffic anyway; that port's VLAN tagging is OVS's own OVS_VLAN_ID
-  # mechanism (see apply_if_config).
+  # Skip if this parent is itself OVS-enslaved; VLAN tagging there is
+  # OVS's own OVS_VLAN_ID mechanism (see apply_if_config).
   if [ -e "/sys/class/net/ovs_${interface_name}" ]
   then
     return 0
@@ -101,9 +106,7 @@ restore_vlan_interfaces()
     [ -f "$vlan_config" ] || continue
     vlan_if_name=$(basename "$vlan_config" | sed 's/^ifcfg-//')
 
-    # Read VLAN_ROW_DEVICE/VLAN_ID from the file itself, same as DSM's
-    # own do_start_vlan_interface (rc.network), rather than parsing the
-    # filename.
+    # Read VLAN_ROW_DEVICE/VLAN_ID from the file, same as rc.network does.
     unset VLAN_ROW_DEVICE VLAN_ID
     eval $(grep "^VLAN_ROW_DEVICE=" "$vlan_config")
     eval $(grep "^VLAN_ID=" "$vlan_config")
