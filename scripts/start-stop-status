@@ -49,6 +49,98 @@ apply_if_config()
   fi
 }
 
+save_vlan_interfaces()
+{
+  interface_name=$1
+  config_dir=/etc/sysconfig/network-scripts
+
+  # Drop any previously-saved VLAN config whose live counterpart is gone
+  # (e.g. the user deleted the VLAN in DSM's UI).
+  for saved_config in ${package_root}/etc/ifcfg-${interface_name}.*
+  do
+    [ -f "$saved_config" ] || continue
+    saved_if_name=$(basename "$saved_config" | sed 's/^ifcfg-//')
+    if [ ! -f "${config_dir}/ifcfg-${saved_if_name}" ]
+    then
+      rm -f "$saved_config"
+    fi
+  done
+
+  for vlan_config in ${config_dir}/ifcfg-${interface_name}.*
+  do
+    [ -f "$vlan_config" ] || continue
+    vlan_if_name=$(basename "$vlan_config" | sed 's/^ifcfg-//')
+    cp "$vlan_config" "${package_root}/etc/ifcfg-${vlan_if_name}"
+    # The sub-interface disappears on its own once the parent goes down/is
+    # removed; only tear it down explicitly here so a plain module
+    # reload (parent stays present) doesn't leave a stale link behind.
+    if [ -e "/sys/class/net/${vlan_if_name}" ]
+    then
+      ip link delete "$vlan_if_name" 2>/dev/null || true
+    fi
+  done
+}
+
+restore_vlan_interfaces()
+{
+  interface_name=$1
+  config_dir=/etc/sysconfig/network-scripts
+
+  # Only this specific parent's OVS membership matters, not whether OVS
+  # is enabled system-wide for some unrelated NIC. A VLAN sub-interface
+  # stacked directly on an OVS-enslaved port wouldn't see the right
+  # traffic anyway; that port's VLAN tagging is OVS's own OVS_VLAN_ID
+  # mechanism (see apply_if_config).
+  if [ -e "/sys/class/net/ovs_${interface_name}" ]
+  then
+    return 0
+  fi
+
+  for vlan_config in ${package_root}/etc/ifcfg-${interface_name}.*
+  do
+    [ -f "$vlan_config" ] || continue
+    vlan_if_name=$(basename "$vlan_config" | sed 's/^ifcfg-//')
+
+    # Read VLAN_ROW_DEVICE/VLAN_ID from the file itself, same as DSM's
+    # own do_start_vlan_interface (rc.network), rather than parsing the
+    # filename.
+    unset VLAN_ROW_DEVICE VLAN_ID
+    eval $(grep "^VLAN_ROW_DEVICE=" "$vlan_config")
+    eval $(grep "^VLAN_ID=" "$vlan_config")
+    if [ -z "${VLAN_ROW_DEVICE:-}" ] || [ -z "${VLAN_ID:-}" ]
+    then
+      continue
+    fi
+
+    cp "$vlan_config" "${config_dir}/ifcfg-${vlan_if_name}"
+
+    if [ ! -e "/sys/class/net/${vlan_if_name}" ]
+    then
+      modprobe 8021q 2>/dev/null || true
+      if ! ip link add link "$VLAN_ROW_DEVICE" name "$vlan_if_name" type vlan id "$VLAN_ID"
+      then
+        echo "Failed to create VLAN interface ${vlan_if_name}, skipping"
+        continue
+      fi
+    fi
+
+    if ! ifconfig "$vlan_if_name" up
+    then
+      echo "Failed to bring up ${vlan_if_name}, skipping"
+      continue
+    fi
+
+    (
+      unset BOOTPROTO IPADDR NETMASK OVS_VLAN_ID
+      if [ -r "${config_dir}/ifcfg-${vlan_if_name}" ]
+      then
+        source "${config_dir}/ifcfg-${vlan_if_name}"
+      fi
+      apply_if_config "$vlan_if_name"
+    ) || echo "Failed to configure ${vlan_if_name}"
+  done
+}
+
 is_ovs_enable()
 {
     if [ ! -f  '/usr/syno/etc/synoovs/ovs_reg.conf' ]; then
@@ -119,6 +211,7 @@ set_interfaces()
   if [ -n ${target_interface_name} ] && [ ! -e "/sys/class/net/${target_interface_name}" ] && [ "$action" = "down" ]
   then
     echo "${target_interface_name} is already detached."
+    save_vlan_interfaces ${target_interface_name}
     set_ovs_interface ${target_interface_name} down
     return 0
   fi
@@ -146,9 +239,13 @@ set_interfaces()
     then
       config_file=/etc/sysconfig/network-scripts/ifcfg-$interface_name
       config_storage_location=$package_root/etc/ifcfg-$interface_name
-      if [ -f "$config_file" ] && [ "$action" = "down" ]
+      if [ "$action" = "down" ]
       then
-        cp $config_file $config_storage_location
+        save_vlan_interfaces $interface_name
+        if [ -f "$config_file" ]
+        then
+          cp $config_file $config_storage_location
+        fi
       elif [ "$action" = "up" ] && [ -f "$config_storage_location" ]
       then
         cp $config_storage_location $config_file
@@ -162,6 +259,11 @@ set_interfaces()
           source $config_file
         fi
         apply_if_config $interface_name
+      fi
+
+      if [ "$action" = "up" ]
+      then
+        restore_vlan_interfaces $interface_name
       fi
 
       if [ "$action" = "up" ] && [ -e ${script_root}/apply-private-flags ]
