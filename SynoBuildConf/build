@@ -1,6 +1,9 @@
 #!/bin/bash
 # Copyright (C) 2000-2017 Synology Inc. All rights reserved.
 
+set -e
+source ./SynoBuildConf/usblan
+
 case ${MakeClean} in
 	[Yy][Ee][Ss])
 		make clean
@@ -8,3 +11,8 @@ case ${MakeClean} in
 esac
 
 make ${MAKE_FLAGS} KSRC=$KSRC CROSS_COMPILE=$CROSS_COMPILE ARCH=$ARCH
+
+if [ "$build_usblan" = 1 ]; then
+	target_arch=$(usblan_arch "$ARCH")
+	./usblan/build.sh "$target_arch"
+fi

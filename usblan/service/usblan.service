@@ -1,0 +1,16 @@
+[Unit]
+Description=USB LAN settings for r8152 adapters
+
+[Service]
+Type=simple
+User=root
+Group=r8152
+RuntimeDirectory=r8152-control
+RuntimeDirectoryMode=0755
+UMask=0077
+ExecStart=/run/r8152-usblan/api.cgi serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true

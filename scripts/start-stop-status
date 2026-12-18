@@ -8,6 +8,7 @@ package_root=`realpath -m ${script_root}/..`
 driver_name=`basename ${package_root}`
 driver_root="${SYNOPKG_PKGDEST:-${package_root}/target}/${driver_name}"
 log_root="${package_root}/var/log"
+usblan_control="${script_root}/usblan-control"
 
 apply_if_config()
 {
@@ -153,6 +154,10 @@ set_interfaces()
       then
         cp $config_storage_location $config_file
       fi
+      if [ "$action" = up ] && [ -x "$usblan_control" ] && [ -x /run/r8152-usblan/api.cgi ]
+      then
+        /run/r8152-usblan/api.cgi before "$interface_name" || echo "USB LAN could not restore the MAC address" >&2
+      fi
       ifconfig $interface_name $action
       set_ovs_interface $interface_name $action
       if [ "$action" = "up" ] && ! is_ovs_enable
@@ -206,7 +211,18 @@ case $1 in
     then
       /sbin/insmod ${driver_root}/usbnet.ko
     fi
+    if [ -x "$usblan_control" ]
+    then
+      if "$usblan_control" start
+      then
+        trap '"$usblan_control" stop' EXIT
+      else
+        "$usblan_control" stop || true
+        echo "USB LAN service unavailable. Continuing driver startup." >&2
+      fi
+    fi
     /sbin/insmod ${driver_root}/${driver_name}.ko
+    trap - EXIT
 
     if [ -r /usr/lib/udev/rules.d/51-usb-${driver_name}-net.rules ]
     then
@@ -226,6 +242,10 @@ case $1 in
     exit 0
   ;;
   stop)
+    if [ -x "$usblan_control" ]
+    then
+      "$usblan_control" stop
+    fi
     set_interfaces down
     /sbin/rmmod ${driver_root}/${driver_name}.ko || true
     if [ -e ${driver_root}/usbnet.ko ]

@@ -1,0 +1,33 @@
+#!/bin/bash
+set -eu
+export PATH=/usr/syno/bin:/usr/syno/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+package=/var/packages/r8152
+scripts=$package/scripts
+runtime=/run/r8152-usblan
+unit=r8152-usblan.service
+units=/run/systemd/system
+
+case "$1" in
+    start)
+        [ "$(stat -c %u "$scripts/usblan.sha256")" = 0 ]
+        install -d -o root -g root -m 700 "$runtime" /usr/local/etc/usblan
+        stage=$(mktemp -d "$runtime/stage.XXXXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        install -o root -g root -m 600 "$package/target/ui/api.cgi" "$stage/api.cgi"
+        (cd "$stage" && sha256sum -c "$scripts/usblan.sha256")
+        chmod 755 "$stage/api.cgi"
+        mv -f "$stage/api.cgi" "$runtime/api.cgi"
+        install -o root -g root -m 644 "$scripts/$unit" "$units/$unit"
+        systemctl daemon-reload
+        systemctl restart "$unit"
+        ;;
+    stop)
+        if [ -f "$units/$unit" ]; then
+            systemctl stop "$unit"
+            rm -f "$units/$unit"
+            systemctl daemon-reload
+        fi
+        rm -f "$runtime/api.cgi"
+        ;;
+    *) exit 2 ;;
+esac

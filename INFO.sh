@@ -4,7 +4,7 @@
 source /pkgscripts-ng/include/pkg_util.sh
 
 package="r8152"
-version="2.22.1-1"
+version="2.22.1-4"
 displayname="RTL8152/8153/8156/8157/8159 driver"
 maintainer="bb-qq"
 arch="$(pkg_get_platform)"
@@ -12,6 +12,8 @@ install_type="package"
 thirdparty="yes"
 
 [ "$(caller)" != "0 NULL" ] && return 0
+
+source "$(dirname "${BASH_SOURCE[0]}")/SynoBuildConf/usblan"
 
 PRODUCT_VERSION_WITHOUT_MICRO=`echo ${PRODUCT_VERSION} | sed -E 's/^([0-9]+\.[0-9]+).+$/\1/'`
 if [ 1 -eq $(echo "${PRODUCT_VERSION_WITHOUT_MICRO} >= 7.0" | bc) ]; then
@@ -36,5 +38,13 @@ all="${PRODUCT_VERSION}"
 EOS
 
 description="Realtek RTL8152/8153/8156/8157/8159 Based USB ethernet driver for $(pkg_get_platform) platforms. ${INSTRUCTION}"
+
+if [ "$build_usblan" = 1 ]; then
+    dsmuidir="ui"
+    dsmappname="SYNO.SDS.USBLan.Application"
+    install_conflict_packages="USBLan"
+    displayname="USB LAN (r8152)"
+    description="USB LAN driver, adapter settings and live traffic statistics for ${arch}. ${INSTRUCTION}"
+fi
 
 pkg_dump_info

@@ -8,6 +8,8 @@ This is a Realtek USB ethernet driver package for Synology NAS devices.
 * RTL8159: 10Gbps
   * NOTE: USB 3.2 Gen2 support is available only on a limited number of Synology platforms, so you may not be able to utilize it on most models.
   
+DSM 7 builds include [USB LAN](#usb-lan-for-synology-dsm) for adapter settings, diagnostics and live traffic monitoring.
+
 You might also be interested in my other projects:
 * [AQC111U(5Gbps ethernet) driver package for Synology NASes](https://github.com/bb-qq/aqc111)
 * [UASP(USB Attached SCSI Protocol for external storage devices) driver package for Synology NASes](https://github.com/bb-qq/uas)
@@ -130,6 +132,54 @@ https://www.synology.com/en-us/knowledgebase/SRM/help/SRM/PkgManApp/install_buy
 You can configure the IP addresses and MTU of the added NICs from the DSM UI in the same way as the built-in NICs.
 
 Option: I recommend setting the MTU to 9000 and the SMB protocol version to v3 for better performance.
+
+## USB LAN for Synology DSM
+
+The **USB LAN** app lets DSM administrators configure the adapter and monitor traffic. Open it from the DSM main menu or select the **USB LAN** tab when editing the network interface. The app uses English by default and switches to Russian only when DSM is set to Russian. Service logs and API responses always use English.
+
+USB LAN discovers the network interfaces managed by the `r8152` driver. The same SPK works across adapter models and USB vendors. If several adapters are connected, use the selector in the app header. The DSM network settings tab follows the interface being edited. Refresh the app to detect newly connected adapters.
+
+Choose the SPK for your NAS platform and DSM release. The package ID remains `r8152`. Follow the [driver installation instructions](#how-to-install) for a first install. For an existing driver installation, update it in Package Center using a built-in Ethernet connection. The USB interface may disconnect during the update.
+
+If you installed the separate `USBLan` package, back up `/usr/local/etc/usblan/profile*.json` first. Stop that package, remove its services with `sudo /var/packages/USBLan/scripts/activate remove` and uninstall it before installing the new SPK. The integrated app reads the same per-adapter profiles.
+
+### Adapter settings
+
+Use **Connection** to change or restore the MAC address, set the MTU and choose which link modes to advertise. After applying changes, check connectivity and confirm within 90 seconds. Otherwise, the service attempts to restore the previous settings.
+
+Available link modes, Wake-on-LAN and energy-saving options depend on what the adapter and kernel report. USB LAN keeps a separate traffic history for each interface. It uses the permanent MAC address reported at runtime to restore each adapter's settings after reconnecting. If that address is unavailable or shared by multiple connected adapters, settings are temporary and MAC editing is disabled.
+
+![USB LAN connection settings, including the MAC address, MTU and link modes](docs/screenshots/connection.png)
+
+| Power | Performance |
+| --- | --- |
+| [![Wake-on-LAN, USB power and Energy Efficient Ethernet](docs/screenshots/power.png)](docs/screenshots/power.png) | [![Receive buffers, flow control and hardware offloading](docs/screenshots/performance.png)](docs/screenshots/performance.png) |
+| **Statistics** | **Diagnostics** |
+| [![Live traffic rates, adapter temperature and Realtek counters](docs/screenshots/statistics.png)](docs/screenshots/statistics.png) | [![Driver version, USB bus, link modes and ethtool output](docs/screenshots/diagnostics.png)](docs/screenshots/diagnostics.png) |
+
+The **Statistics** tab shows traffic rates and, when the driver reports a sensor reading, a separate adapter temperature chart in °C. The NAS samples each interface every 500 ms and keeps the last minute in memory, even when you switch tabs. Hover over either chart to see a timestamp and the recorded values. The readings above the charts stay live. The **Bytes** row shows exact totals and rounded sizes in decimal units (1 KB = 1,000 bytes).
+
+The screenshots show real traffic measurements with example IP and MAC addresses.
+
+### Building packages
+
+Use the [Synology package toolkit](https://github.com/SynologyOpenSource/pkgscripts-ng) for the target DSM release. Place this project under `<toolkit>/source/r8152` and deploy the desired platform environments with `EnvDeploy`. Each DSM 7 build environment needs Go 1.20 or newer. For an older SDK, install a Linux build-host Go toolchain in `/usr/local/go` inside the build environment or set `USBLAN_GO` to its executable.
+
+From the project directory, `build.sh` forwards options to `PkgCreate.py`. Omit `-p` to build for all deployed platforms for the selected release.
+
+```sh
+./build.sh -v 7.4 -c
+./build.sh -v 7.4 -p "r1000 armada38x rtd1296" -c
+WITH_USBLAN=0 ./build.sh -v 7.4 -p r1000 -c
+```
+
+The standard `SynoBuildConf/build` and `SynoBuildConf/install` stages also work directly. Each SDK supplies its own kernel headers and CPU architecture. The build compiles the kernel module once, cross-compiles one static Go binary for the target CPU and packages the UI alongside the driver. DSM 6.2 and builds with `WITH_USBLAN=0` include only the driver and its original installation tools.
+
+### How USB LAN runs
+
+The driver start script prepares a private copy of the service binary under `/run`, checks it against the package manifest and starts `r8152-usblan.service`. The service stops with the package. The CGI drops root privileges before processing requests, verifies DSM administrator access and uses a local Unix socket to submit changes. No separate activation step is required for USB LAN.
+
+The driver restores the saved MAC before configuring the network interface. On systems with Open vSwitch, USB LAN manages the physical port and its dedicated DSM bridge. On other systems it reads and applies settings directly on the physical interface. Confirmed profiles remain in `/usr/local/etc/usblan/` across driver updates.
 
 ## Performance test
 

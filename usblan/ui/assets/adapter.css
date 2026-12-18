@@ -1,0 +1,98 @@
+#usb-lan-root *{box-sizing:border-box}
+#usb-lan-root{font:13px/1.45 "Open Sans","Segoe UI",Arial,sans-serif;color:#3e4a5a;background:white;--blue:#0075de;--line:#d5e0ed}
+#usb-lan-root{margin:0;display:grid;height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto}
+#usb-lan-root header,#usb-lan-root footer,#usb-lan-root nav,#usb-lan-root .actions{display:flex;align-items:center}
+#usb-lan-root header{padding:16px 26px 8px;gap:12px}
+#usb-lan-root header img{width:42px}
+#usb-lan-root header .adapter{min-width:0}
+#usb-lan-root header strong{font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#usb-lan-root header #adapter{display:block;width:auto;max-width:100%;height:26px;font-weight:600}
+#usb-lan-root #port,#usb-lan-root .hint,#usb-lan-root #summary,#usb-lan-root small{color:#60748a}
+#usb-lan-root #link{margin-left:auto;text-align:right}
+#usb-lan-root #link.up:before,#usb-lan-root #link.down:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#21a46a;margin-right:7px}
+#usb-lan-root #link.down:before{background:#d77721}
+#usb-lan-root button,#usb-lan-root input,#usb-lan-root select{font:inherit;color:inherit}
+#usb-lan-root button{border:none;background:#e6edf5;border-radius:15px;padding:5px 20px;min-height:30px;font-weight:600;cursor:pointer;white-space:nowrap}
+#usb-lan-root button:not(:disabled):hover{background:#d6e5f7}
+#usb-lan-root button.primary{color:white;background:#0679e6}
+#usb-lan-root button.primary:not(:disabled):hover{background:#0067c8}
+#usb-lan-root button:disabled{opacity:.55;cursor:default}
+#usb-lan-root button.flat,#usb-lan-root #reload{background:none;color:var(--blue);padding:4px 7px;border-radius:4px}
+#usb-lan-root #reload{display:flex;align-items:center}
+#usb-lan-root nav{margin:0 24px;gap:22px;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+#usb-lan-root nav button,#usb-lan-root nav button:not(:disabled):hover{background:white;border-radius:0;padding:10px 0;position:relative;font-weight:700}
+#usb-lan-root nav button[aria-current=true],#usb-lan-root nav button:hover{color:var(--blue)}
+#usb-lan-root nav button[aria-current=true]:after{content:"";position:absolute;bottom:-6px;left:calc(50% - 6px);width:11px;height:11px;border:1px solid var(--line);transform:rotate(45deg);background:white}
+#usb-lan-root main{overflow:auto;min-height:0;padding:12px 28px 20px;scrollbar-width:thin}
+#usb-lan-root footer{padding:12px 24px;gap:10px;border-top:1px solid #e8edf4}
+#usb-lan-root #summary{margin-right:auto;line-height:1.3}
+#usb-lan-root h2{font-size:13px;color:#1b6cac;margin:16px 0 7px;padding-bottom:5px;border-bottom:1px solid #e1eaf4}
+#usb-lan-root h2:first-child{margin-top:3px}
+#usb-lan-root .row{display:grid;grid-template-columns:215px minmax(0,1fr);align-items:center;min-height:35px;gap:10px}
+#usb-lan-root .row>span:first-child,#usb-lan-root .row>label{color:#52657a}
+#usb-lan-root .row>div,#usb-lan-root .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;overflow-wrap:anywhere}
+#usb-lan-root input:not([type=checkbox]),#usb-lan-root select{max-width:100%;padding:4px 9px;border:1px solid #c6d6e8;border-radius:4px;background:white;height:30px;width:267px}
+#usb-lan-root input[type=number]{width:135px}
+#usb-lan-root input[type=checkbox]{height:17px;width:17px;accent-color:#007bed;margin:0 9px 0 0;flex:none}
+#usb-lan-root .check{display:flex;align-items:center;min-height:32px;cursor:pointer}
+#usb-lan-root .choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+#usb-lan-root .hint,#usb-lan-root #notice{margin:7px 0 10px;overflow-wrap:anywhere}
+#usb-lan-root #notice:empty{display:none}
+#usb-lan-root #notice{color:#1167a9}
+#usb-lan-root #notice.error,#usb-lan-root .warn{color:#ad4809}
+#usb-lan-root :focus-visible{outline:2px solid #1686ea;outline-offset:2px}
+#usb-lan-root .traffic{margin:2px 0 15px;font-variant-numeric:tabular-nums}
+#usb-lan-root .traffic-legend{display:flex;align-items:center;flex-wrap:wrap;gap:5px 16px;margin-bottom:8px}
+#usb-lan-root .traffic-legend>span{display:flex;align-items:center;gap:7px;white-space:nowrap}
+#usb-lan-root .traffic-legend strong{min-width:102px}
+#usb-lan-root .traffic .rx:before,#usb-lan-root .traffic .tx:before{content:"";width:20px;border-top:3px solid var(--blue)}
+#usb-lan-root .traffic .tx:before{border-top:3px dashed #078260}
+#usb-lan-root .thermal .temperature:before{content:"";width:20px;border-top:3px solid #cc690b}
+#usb-lan-root .thermal .traffic-legend strong{min-width:0}
+#usb-lan-root .traffic-legend .period{margin-left:auto;color:#60748a;font-size:12px}
+#usb-lan-root .traffic-plot{position:relative}
+#usb-lan-root .traffic-tooltip{position:absolute;top:0;left:0;pointer-events:none;width:max-content;min-width:172px;padding:6px 10px;background:white;border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 8px #18395824;font-size:12px}
+#usb-lan-root .traffic-tooltip>div{color:#60748a;font-size:11px;margin-bottom:2px}
+#usb-lan-root .traffic-tooltip>span{display:flex;align-items:center;gap:6px}
+#usb-lan-root .traffic-tooltip strong{margin-left:auto;padding-left:6px}
+#usb-lan-root .traffic-tooltip .rx:before,#usb-lan-root .traffic-tooltip .tx:before,#usb-lan-root .traffic-tooltip .temperature:before{width:12px;border-top-width:2px}
+#usb-lan-root .traffic canvas{display:block;width:100%;height:160px;cursor:crosshair}
+#usb-lan-root .thermal canvas{height:116px}
+#usb-lan-root .realtek-counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;margin:0;font-variant-numeric:tabular-nums}
+#usb-lan-root .realtek-counters>div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid #e8edf4}
+#usb-lan-root .realtek-counters dt{color:#52657a}
+#usb-lan-root .realtek-counters dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#usb-lan-root table{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#usb-lan-root th:first-child{width:23%}
+#usb-lan-root td{overflow-wrap:anywhere}
+#usb-lan-root th,#usb-lan-root td{text-align:right;border-bottom:1px solid #e8edf4;padding:7px 10px}
+#usb-lan-root th:first-child,#usb-lan-root td:first-child{text-align:left}
+#usb-lan-root th{background:#f4f8fc}
+#usb-lan-root details{margin-top:10px}
+#usb-lan-root summary{cursor:pointer;color:var(--blue)}
+#usb-lan-root pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f4f7fb;padding:12px}
+#usb-lan-root [hidden]{display:none!important}
+#usb-lan-root.embedded header{display:none}
+#usb-lan-root.embedded{grid-template-rows:auto 1fr auto;height:calc(100dvh - 16px);width:calc(100% - 14px)}
+#usb-lan-root.embedded nav{margin:0 8px}
+#usb-lan-root.embedded main{padding:8px 12px}
+#usb-lan-root.embedded footer{padding:7px 10px}
+@media(max-width:680px){
+#usb-lan-root header{padding:9px 12px;gap:6px}
+#usb-lan-root header img{display:none}
+#usb-lan-root header strong{font-size:13px}
+#usb-lan-root #port,#usb-lan-root #link{font-size:12px}
+#usb-lan-root nav{gap:0 14px;margin:0 12px;flex-wrap:wrap}
+#usb-lan-root nav button{padding:5px 0;font-size:12px}
+#usb-lan-root nav button[aria-current=true]:after{display:none}
+#usb-lan-root main{padding:9px 14px}
+#usb-lan-root footer{padding:9px 12px;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+#usb-lan-root #summary:not(:empty){width:100%}
+#usb-lan-root button{padding:4px 14px}
+#usb-lan-root .row{grid-template-columns:1fr;gap:3px;padding:5px 0}
+#usb-lan-root .row>label,#usb-lan-root .row>span:first-child{font-size:12px}
+#usb-lan-root .choices,#usb-lan-root .realtek-counters{grid-template-columns:1fr}
+#usb-lan-root .realtek-counters>div{padding:4px 3px}
+#usb-lan-root td,#usb-lan-root th{padding:6px 3px}
+#usb-lan-root input:not([type=checkbox]),#usb-lan-root select{width:100%}
+}
