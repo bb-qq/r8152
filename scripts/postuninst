@@ -1,6 +1,10 @@
 #!/bin/sh
 # Copyright (C) 2000-2017 Synology Inc. All rights reserved.
 
+if [ -x "$(dirname "$0")/usblan-control" ]; then
+    "$(dirname "$0")/usblan-control" stop
+fi
+
 rm -f /usr/lib/udev/rules.d/50-usb-realtek-net.rules
 rm -f /usr/lib/udev/rules.d/51-usb-r8152-net.rules 
 exit 0

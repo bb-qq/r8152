@@ -47,14 +47,21 @@
 #usb-lan-root .traffic-legend strong{min-width:102px}
 #usb-lan-root .traffic .rx:before,#usb-lan-root .traffic .tx:before{content:"";width:20px;border-top:3px solid var(--blue)}
 #usb-lan-root .traffic .tx:before{border-top:3px dashed #078260}
+#usb-lan-root .thermal .temperature:before{content:"";width:20px;border-top:3px solid #cc690b}
+#usb-lan-root .thermal .traffic-legend strong{min-width:0}
 #usb-lan-root .traffic-legend .period{margin-left:auto;color:#60748a;font-size:12px}
 #usb-lan-root .traffic-plot{position:relative}
 #usb-lan-root .traffic-tooltip{position:absolute;top:0;left:0;pointer-events:none;width:max-content;min-width:172px;padding:6px 10px;background:white;border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 8px #18395824;font-size:12px}
 #usb-lan-root .traffic-tooltip>div{color:#60748a;font-size:11px;margin-bottom:2px}
 #usb-lan-root .traffic-tooltip>span{display:flex;align-items:center;gap:6px}
 #usb-lan-root .traffic-tooltip strong{margin-left:auto;padding-left:6px}
-#usb-lan-root .traffic-tooltip .rx:before,#usb-lan-root .traffic-tooltip .tx:before{width:12px;border-top-width:2px}
+#usb-lan-root .traffic-tooltip .rx:before,#usb-lan-root .traffic-tooltip .tx:before,#usb-lan-root .traffic-tooltip .temperature:before{width:12px;border-top-width:2px}
 #usb-lan-root .traffic canvas{display:block;width:100%;height:160px;cursor:crosshair}
+#usb-lan-root .thermal canvas{height:116px}
+#usb-lan-root .realtek-counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;margin:0;font-variant-numeric:tabular-nums}
+#usb-lan-root .realtek-counters>div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid #e8edf4}
+#usb-lan-root .realtek-counters dt{color:#52657a}
+#usb-lan-root .realtek-counters dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #usb-lan-root table{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #usb-lan-root th:first-child{width:23%}
 #usb-lan-root td{overflow-wrap:anywhere}
@@ -84,7 +91,8 @@
 #usb-lan-root button{padding:4px 14px}
 #usb-lan-root .row{grid-template-columns:1fr;gap:3px;padding:5px 0}
 #usb-lan-root .row>label,#usb-lan-root .row>span:first-child{font-size:12px}
-#usb-lan-root .choices{grid-template-columns:1fr}
+#usb-lan-root .choices,#usb-lan-root .realtek-counters{grid-template-columns:1fr}
+#usb-lan-root .realtek-counters>div{padding:4px 3px}
 #usb-lan-root td,#usb-lan-root th{padding:6px 3px}
 #usb-lan-root input:not([type=checkbox]),#usb-lan-root select{width:100%}
 }

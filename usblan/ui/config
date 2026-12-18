@@ -1,14 +1,14 @@
 {
   "desktop.js": {
     "SYNO.SDS.USBLan.Application": {
-      "type":"app","version":"1.2.0-16","title":"USB LAN","allUsers":false,
+      "type":"app","version":"@VERSION@","title":"USB LAN","allUsers":false,
       "allowMultiInstance":false,"allowStandalone":false,
       "appWindow":"SYNO.SDS.USBLan.Window","icon":"images/lan_{0}.png",
       "depend":["SYNO.SDS.USBLan.Window"]
     },
     "SYNO.SDS.USBLan.Window":{"type":"lib","title":"USB LAN","icon":"images/lan_{0}.png","depend":[]},
     "SYNO.SDS.USBLan.NetworkTab": {
-      "type":"app","version":"1.2.0-16","title":"USB LAN","hidden":true,
+      "type":"app","version":"@VERSION@","title":"USB LAN","hidden":true,
       "allUsers":false,"autoLaunch":true,"hideTaskBtn":true,
       "allowMultiInstance":false,"canLaunch":{"standalone":false,"demo_mode":false},"depend":[]
     }

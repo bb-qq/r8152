@@ -11,7 +11,7 @@ function interfaceLocale(){
     }catch{
         // A cross-origin frame cannot read the DSM session.
     }
-    return /^(ru|rus)([-_]|$)/i.test(language || navigator.language)?'ru-RU':'en-US';
+    return /^(ru|rus)([-_]|$)/i.test(language || '')?'ru-RU':'en-US';
 }
 
 const locale=interfaceLocale();
@@ -107,6 +107,8 @@ const russian={
     "Some options depend on each other. Check the active settings after applying changes.": "Некоторые функции связаны между собой. После применения проверьте фактические значения.",
     "Receive": "Приём",
     "Transmit": "Передача",
+    "Adapter temperature": "Температура адаптера",
+    "Adapter temperature over the last 60 seconds": "Температура адаптера за последние 60 секунд",
     "Last minute": "Последняя минута",
     "Receive and transmit rates over the last 60 seconds": "Скорость приёма и передачи за последние 60 секунд",
     "bps": "бит/с",
@@ -179,53 +181,65 @@ const russian={
     "Suspending": "Переход в сон",
     "Resuming": "Пробуждение",
     "Network error. Check your connection to DSM.": "Ошибка сети. Проверьте подключение к DSM.",
-    "Could not read the DSM response.": "Не удалось прочитать ответ DSM."
+    "Could not read the DSM response.": "Не удалось прочитать ответ DSM.",
+    "The port belongs to another network interface.": "Порт используется другим сетевым интерфейсом.",
+    "The port is not connected to the expected Open vSwitch bridge.": "Порт не подключён к ожидаемому мосту Open vSwitch.",
+    "The bridge has other ports. Changes are blocked.": "У моста есть другие порты. Изменения заблокированы.",
+    "Invalid MAC address.": "Недопустимый MAC-адрес.",
+    "Interface %s already uses this MAC address.": "Интерфейс %s уже использует этот MAC-адрес.",
+    "The bridge has a custom MAC address. MAC address changes are disabled.": "У моста задан собственный MAC. Управление адресом отключено.",
+    "The Open vSwitch bridge did not accept the new MAC address.": "Мост Open vSwitch не принял новый MAC.",
+    "A different network port is selected.": "Выбран другой сетевой порт.",
+    "Unsupported setting or value (%s).": "Недоступный параметр или значение (%s).",
+    "Specify a USB suspend delay.": "Укажите задержку сна USB.",
+    "Invalid value for %s.": "Недопустимое значение параметра %s.",
+    "Could not read the profile.": "Ошибка чтения профиля.",
+    "Invalid profile setting (%s).": "Ошибка профиля (%s).",
+    "Some changes could not be reverted. ": "Не удалось полностью отменить изменения. ",
+    "Previous settings restored.": "Восстановлены предыдущие параметры.",
+    "No r8152 adapter found. Check the USB connection and driver.": "Адаптер r8152 не найден. Проверьте подключение USB и драйвер.",
+    "There are no changes, or a previous change is awaiting confirmation.": "Нет изменений или предыдущая операция не подтверждена.",
+    "Check the value of %s.": "Проверьте значение параметра %s.",
+    "The confirmation period has expired.": "Время подтверждения истекло.",
+    "The driver did not confirm the value of %s. Revert your changes.": "Драйвер не подтвердил значение %s. Отмените изменения.",
+    "Profile saved.": "Профиль сохранён.",
+    "Settings apply until the adapter is disconnected.": "Настройки действуют до отключения адаптера.",
+    "Confirm or revert the pending changes first.": "Сначала подтвердите или отмените изменения.",
+    "Profile deleted. Current settings are unchanged.": "Профиль удалён. Текущие параметры остались без изменений.",
+    "Unknown operation.": "Неизвестная операция.",
+    "Some profile settings could not be applied. ": "Профиль применён не полностью. ",
+    "Error — ": "Ошибка — ",
+    "DSM administrator privileges are required.": "Требуются права администратора DSM.",
+    "Sign in to DSM as an administrator and refresh the page.": "Нужен вход в DSM с правами администратора. Обновите страницу DSM.",
+    "Check the settings format.": "Проверьте формат настроек.",
+    "USB LAN is unavailable. Check the r8152 package status.": "Служба USB LAN недоступна. Проверьте состояние пакета r8152.",
+    "The USB LAN service did not respond.": "Нет ответа от службы USB LAN."
 };
 
 function t(english){
     return locale==='ru-RU' && Object.hasOwn(russian,english)?russian[english]:english;
 }
 
-// Both the standalone and bundled services return Russian notices with optional driver details.
-const serviceEnglish={
-    "Ошибка — ": "Error — ",
-    "порт не подключён к ожидаемому мосту Open vSwitch": "The port is not connected to the expected Open vSwitch bridge.",
-    "у моста есть другие порты. Изменения заблокированы": "The bridge has other ports. Changes are blocked.",
-    "недопустимый MAC": "Invalid MAC address.",
-    "MAC уже используется интерфейсом ": "This MAC address is already in use by ",
-    "у моста задан собственный MAC. Управление адресом отключено": "The bridge has a custom MAC address. MAC address changes are disabled.",
-    "мост Open vSwitch не принял новый MAC": "The Open vSwitch bridge did not accept the new MAC address.",
-    "недоступный параметр или значение (": "Unsupported setting or value (",
-    "укажите задержку сна USB": "Specify a USB suspend delay.",
-    "ошибка чтения профиля": "Could not read the profile.",
-    "ошибка профиля (": "Profile error (",
-    "Не удалось полностью отменить изменения. ": "Some changes could not be reverted. ",
-    "Восстановлены предыдущие параметры.": "Previous settings restored.",
-    "выбран другой сетевой порт": "A different network port is selected.",
-    "нет изменений или предыдущая операция не подтверждена": "There are no changes, or a previous change is awaiting confirmation.",
-    "проверьте параметр ": "Check the setting ",
-    "время подтверждения истекло": "The confirmation period has expired.",
-    "драйвер не подтвердил значение ": "The driver did not confirm the value of ",
-    ". Отмените изменения": ". Revert your changes.",
-    "Профиль сохранён.": "Profile saved.",
-    "сначала завершите применение": "Confirm or revert the pending changes first.",
-    "Профиль удалён. Текущие параметры остались без изменений.": "Profile deleted. Current settings are unchanged.",
-    "неизвестная операция": "Unknown operation.",
-    "Профиль применён не полностью. ": "Some profile settings could not be applied. ",
-    "требуются права администратора DSM": "DSM administrator privileges are required.",
-    "Нужен вход в DSM с правами администратора. Обновите страницу DSM.": "Sign in to DSM as an administrator and refresh the page.",
-    "Проверьте формат настроек": "Check the settings format.",
-    "Служба USB LAN недоступна. После установки или обновления выполните sudo /var/packages/USBLan/scripts/activate через SSH.": "USB LAN is unavailable. After installation or an update, run sudo /var/packages/USBLan/scripts/activate over SSH.",
-    "Нет ответа от службы USB LAN": "The USB LAN service did not respond.",
-    "адаптер r8152 не найден. Проверьте подключение USB и драйвер": "No r8152 adapter found. Check the USB connection and driver.",
-    "Настройки действуют до отключения адаптера.": "Settings apply until the adapter is disconnected.",
-    "недопустимое значение параметра ": "Invalid value for "
-};
+const servicePrefixes=['Error — ','Some changes could not be reverted. ','Some profile settings could not be applied. '];
+const serviceFormats=Object.keys(russian).filter(key=>key.includes('%s'));
 
 function serviceMessage(message){
-    if(locale==='ru-RU' || message==null || message==='')return message;
-    for(const [original,translation] of Object.entries(serviceEnglish)){
-        message=message.replaceAll(original,translation);
-    }
-    return message;
+    if(locale!=='ru-RU' || message==null || message==='')return message;
+    return message.split('\n').map(line=>{
+        let prefix='';
+        for(const start of servicePrefixes){
+            if(line.startsWith(start)){
+                prefix+=t(start);
+                line=line.slice(start.length);
+            }
+        }
+        for(const format of serviceFormats){
+            const [start,end]=format.split('%s');
+            if(line.startsWith(start) && line.endsWith(end)){
+                const parameter=line.slice(start.length,line.length-end.length);
+                return prefix+t(format).replace('%s',()=>parameter);
+            }
+        }
+        return prefix+t(line);
+    }).join('\n');
 }

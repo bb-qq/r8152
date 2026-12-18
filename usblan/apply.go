@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,34 +11,48 @@ import (
 )
 
 func (d device) checkBridge() error {
+	if d.Bridge == "" {
+		if _, err := os.Lstat(base + d.Name + "/master"); errors.Is(err, os.ErrNotExist) == false {
+			return errors.New("The port belongs to another network interface.")
+		}
+		if read(base+"ovs_"+d.Name+"/ifindex") != "" {
+			return errors.New("The port is not connected to the expected Open vSwitch bridge.")
+		}
+		return nil
+	}
 	bridge, err := run(ovs, "port-to-br", d.Name)
 	if err != nil || bridge != d.Bridge {
-		return errors.New("порт не подключён к ожидаемому мосту Open vSwitch")
+		return errors.New("The port is not connected to the expected Open vSwitch bridge.")
 	}
 	ports, err := run(ovs, "list-ports", bridge)
 	if err != nil || ports != d.Name {
-		return errors.New("у моста есть другие порты. Изменения заблокированы")
+		return errors.New("The bridge has other ports. Changes are blocked.")
 	}
 	return nil
 }
 
 func (d device) setMAC(mac string, early bool) error {
 	if err := validate("mac", mac); err != nil || !d.Persistent || !d.present() {
-		return errors.New("недопустимый MAC")
+		return errors.New("Invalid MAC address.")
 	}
 	all, _ := filepath.Glob(base + "*/address")
 	for _, p := range all {
 		name := filepath.Base(filepath.Dir(p))
 		if name != d.Name && name != d.Bridge && read(p) == mac {
-			return fmt.Errorf("MAC уже используется интерфейсом %s", name)
+			return fmt.Errorf("Interface %s already uses this MAC address.", name)
 		}
 	}
 	physical := read(base + d.Name + "/address")
 
 	owned := false
-	if early {
+	if early || d.Bridge == "" {
 		if physical == mac {
 			return nil
+		}
+		if early && d.Bridge == "" {
+			if err := d.checkBridge(); err != nil {
+				return err
+			}
 		}
 	} else {
 		if physical == mac && read(base+d.Bridge+"/address") == mac {
@@ -57,7 +70,7 @@ func (d device) setMAC(mac string, early bool) error {
 			if e == nil && strings.Trim(marker, "\"") == d.Factory {
 				owned = true
 			} else {
-				return errors.New("у моста задан собственный MAC. Управление адресом отключено")
+				return errors.New("The bridge has a custom MAC address. MAC address changes are disabled.")
 			}
 		}
 	}
@@ -81,6 +94,9 @@ func (d device) setMAC(mac string, early bool) error {
 			return err
 		}
 	}
+	if d.Bridge == "" {
+		return d.renewDHCP()
+	}
 	// Only remove our own MAC override when restoring the factory address.
 	if owned && mac == d.Factory {
 		if _, err := run(ovs, "remove", "bridge", d.Bridge, "other_config", "hwaddr", "--", "remove", "bridge", d.Bridge, "external_ids", "usblan"); err != nil {
@@ -92,23 +108,28 @@ func (d device) setMAC(mac string, early bool) error {
 	if owned {
 		pinAfter = 0
 	}
-	for i := range 40 {
+	for i := 0; i < 40; i++ {
 		if i == pinAfter && mac != d.Factory && (owned || read(base+d.Bridge+"/address") != mac) {
 			if _, err := run(ovs, "set", "bridge", d.Bridge, "other_config:hwaddr="+mac, "external_ids:usblan="+d.Factory); err != nil {
 				return err
 			}
 		}
 		if read(base+d.Bridge+"/address") == mac {
-			cfg := read("/etc/sysconfig/network-scripts/ifcfg-" + d.Bridge)
-			if strings.Contains(strings.ToLower(strings.ReplaceAll(cfg, "\"", "")), "bootproto=dhcp") {
-				_, err := run("/usr/bin/systemctl", "restart", "dhclient@"+d.Bridge+".service")
-				return err
-			}
-			return nil
+			return d.renewDHCP()
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return errors.New("мост Open vSwitch не принял новый MAC")
+	return errors.New("The Open vSwitch bridge did not accept the new MAC address.")
+}
+
+func (d device) renewDHCP() error {
+	port := d.networkPort()
+	cfg := read("/etc/sysconfig/network-scripts/ifcfg-" + port)
+	if strings.Contains(strings.ToLower(strings.ReplaceAll(cfg, "\"", "")), "bootproto=dhcp") {
+		_, err := run("/usr/bin/systemctl", "restart", "dhclient@"+port+".service")
+		return err
+	}
+	return nil
 }
 
 func (s status) supports(key, option string) bool {
@@ -123,7 +144,7 @@ func (s status) supports(key, option string) bool {
 		if key == "eeeAdv" {
 			modes = s.SupportedEEE
 		}
-		if mask, err := strconv.Atoi(option); err == nil {
+		if mask, err := strconv.ParseUint(option, 10, 64); err == nil {
 			return mask&^modeMask(modes) == 0
 		}
 		for name := range modes {
@@ -151,17 +172,17 @@ func (d device) apply(changes settings, s status) error {
 		return err
 	}
 	if !d.present() {
-		return errors.New("выбран другой сетевой порт")
+		return errors.New("A different network port is selected.")
 	}
-	effective := maps.Clone(current)
+	effective := current.clone()
 	for key, v := range changes {
 		if !s.supports(key, v) {
-			return fmt.Errorf("недоступный параметр или значение (%s)", key)
+			return fmt.Errorf("Unsupported setting or value (%s).", key)
 		}
 		effective[key] = v
 	}
 	if effective["control"] == "auto" && (changes["control"] != "" || changes["autosuspend_delay_ms"] != "") && strings.HasPrefix(effective["autosuspend_delay_ms"], "-") {
-		return errors.New("укажите задержку сна USB")
+		return errors.New("Specify a USB suspend delay.")
 	}
 	if v := changes["mac"]; v != "" {
 		if err := d.setMAC(v, false); err != nil {
@@ -170,7 +191,11 @@ func (d device) apply(changes settings, s status) error {
 	}
 	n := d.Name
 	if mtu := changes["mtu"]; mtu != "" {
-		for _, port := range []string{n, d.Bridge} {
+		ports := []string{n}
+		if d.Bridge != "" {
+			ports = append(ports, d.Bridge)
+		}
+		for _, port := range ports {
 			if _, err := run(ip, "link", "set", "dev", port, "mtu", mtu); err != nil {
 				return err
 			}
@@ -184,7 +209,7 @@ func (d device) apply(changes settings, s status) error {
 	var commands [][]string
 	add := func(args ...string) { commands = append(commands, args) }
 	if mode := changes["mode"]; mode != "" {
-		if mask, err := strconv.Atoi(mode); err == nil {
+		if mask, err := strconv.ParseUint(mode, 10, 64); err == nil {
 			add("-s", n, "autoneg", "on", "advertise", fmt.Sprintf("0x%x", mask))
 		} else {
 			add("-s", n, "speed", mode[:len(mode)-4], "duplex", mode[len(mode)-4:], "autoneg", "off")
@@ -195,7 +220,7 @@ func (d device) apply(changes settings, s status) error {
 	}
 	if changes["eee"] != "" || changes["eeeAdv"] != "" {
 		args := []string{"--set-eee", n, "eee", effective["eee"]}
-		if mask, err := strconv.Atoi(effective["eeeAdv"]); err == nil {
+		if mask, err := strconv.ParseUint(effective["eeeAdv"], 10, 64); err == nil {
 			args = append(args, "advertise", fmt.Sprintf("0x%x", mask))
 		}
 		add(args...)

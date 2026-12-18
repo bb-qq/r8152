@@ -123,7 +123,7 @@ function heading(title){node('h2',title);}
 function hint(text,warn=false){return node('p',text,content,warn?'hint warn':'hint');}
 function choices(){return node('div',null,content,'choices');}
 function connection(){
-    row(t('Interface'),state.Device.Name+'  /  '+state.Device.Bridge+'     '+(state.Address || t('No IPv4 address')));
+    row(t('Interface'),[state.Device.Name,state.Device.Bridge].filter(Boolean).join('  /  ')+'     '+(state.Address || t('No IPv4 address')));
     if(state.Device.Persistent && form.mac){
         const mac=input('mac','text',{maxLength:17,spellcheck:false,required:true});
         action(mac.parentNode,t('Factory default'),()=>{mac.value=state.Factory; edit('mac',state.Factory);});
@@ -137,7 +137,7 @@ function connection(){
         row(names.mac,form.mac || '—');
         hint(t('No unique permanent MAC address. Settings are temporary and MAC editing is unavailable.'),true);
     }
-    row(t('Bridge MAC address'),state.BridgeMAC || '—');
+    if(state.Device.Bridge)row(t('Bridge MAC address'),state.BridgeMAC || '—');
     numeric('mtu',1280,9000,t('bytes'));
     const modes=linkModes(state.Supported);
     if(form.mode && modes.length){
@@ -212,10 +212,12 @@ function performanceSettings(){
 const sampleClock=new Intl.DateTimeFormat(locale,{hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3});
 // Keep measurements independent of the canvas lifecycle inside the DSM window.
 const trafficHistory={samples:[],previous:null};
-function trafficChart(paintCounters){
-    const chart=node('section',null,content,'traffic');
+const windowMs=60000;
+function statisticsPlot(thermal,schedule){
+    const chart=node('section',null,content,thermal?'traffic thermal':'traffic');
     const legend=node('div',null,chart,'traffic-legend');
-    const series=[{key:'rx',label:t('Receive'),color:'#0075de'},{key:'tx',label:t('Transmit'),color:'#078260'}];
+    const series=thermal?[{key:'temperature',label:t('Adapter temperature'),color:'#cc690b'}]
+        :[{key:'rx',label:t('Receive'),color:'#0075de'},{key:'tx',label:t('Transmit'),color:'#078260'}];
     for(const line of series){
         const label=node('span',line.label,legend,line.key);
         line.readout=node('strong','—',label);
@@ -232,17 +234,17 @@ function trafficChart(paintCounters){
         line.sampleRate=node('strong',null,label);
     }
     canvas.setAttribute('role','img');
-    canvas.setAttribute('aria-label',t('Receive and transmit rates over the last 60 seconds'));
+    canvas.setAttribute('aria-label',thermal?t('Adapter temperature over the last 60 seconds'):t('Receive and transmit rates over the last 60 seconds'));
     const context=canvas.getContext('2d');
     const units=[t('bps'),t('Kbps'),t('Mbps'),t('Gbps')];
     const scale=rate=>Math.min(3,Math.floor(Math.log10(Math.max(1,rate))/3));
     const decimals=new Intl.NumberFormat(locale,{maximumFractionDigits:2});
-    const format=(rate,unit=scale(rate))=>decimals.format(rate/1000**unit)+' '+units[unit];
+    const format=thermal?celsius=>decimals.format(celsius)+' °C'
+        :(rate,unit=scale(rate))=>decimals.format(rate/1000**unit)+' '+units[unit];
     const {samples}=trafficHistory;
-    const windowMs=60000;
     const left=88, top=10, paddingRight=5, paddingBottom=24;
-    const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-    let cursor, frame, lastSelection, viewEnd, startEnd, paused=true;
+    let cursor, lastSelection;
+    let minimum=0, startMinimum=0, targetMinimum=0;
     let step=1, startStep=1, targetStep=1;
     let width=0, height=0, dashOffset=0, tipWidth, tipHeight;
     function showSample(point,pointX,pointY){
@@ -266,36 +268,26 @@ function trafficChart(paintCounters){
         if(tooltip.hidden===false)tooltip.hidden=true;
         lastSelection=null;
     }
-    function schedule(){
-        if(paused===false && frame==null)frame=requestAnimationFrame(draw);
-    }
-    function draw(now){
-        frame=null;
+    function draw(viewEnd,progress){
+        if(chart.hidden || width===0 || height===0)return;
         const latest=samples.at(-1);
-        // Scroll to the latest sample without extrapolating future traffic.
-        const progress=latest && latest.time>=startEnd && reducedMotion.matches===false
-            ? Math.min(1,Math.max(0,(now-statsSampleTime)/statsInterval)) : 1;
-        if(latest){
-            viewEnd=startEnd+Math.max(0,latest.time-startEnd)*progress;
-            step=startStep+(targetStep-startStep)*progress;
-        }
-        paintCounters(progress);
-        if(progress<1)schedule();
-        if(width===0 || height===0)return;
+        step=startStep+(targetStep-startStep)*progress;
+        minimum=startMinimum+(targetMinimum-startMinimum)*progress;
         context.clearRect(0,0,width,height);
         context.fillStyle='#60748a';
         const unit=scale(4*step);
         const right=width-paddingRight, bottom=height-paddingBottom;
-        const y=rate=>bottom-(bottom-top)*rate/(4*step);
+        const y=reading=>bottom-(bottom-top)*(reading-minimum)/(4*step);
         const x=time=>right-(right-left)*(viewEnd-time)/windowMs;
         context.textAlign='right';
         context.strokeStyle='#e1eaf4';
         context.beginPath();
         for(let i=0;i<=4;i++){
-            const level=y(step*i);
-            if(latest)context.fillText(i===0?'0':format(step*i,unit),left-9,level+4);
-            context.moveTo(left,level);
-            context.lineTo(right,level);
+            const level=minimum+step*i;
+            const label=thermal?format(Math.round(level)):i===0?'0':format(level,unit);
+            if(latest)context.fillText(label,left-9,y(level)+4);
+            context.moveTo(left,y(level));
+            context.lineTo(right,y(level));
         }
         for(let i=0;i<=4;i++){
             const tick=left+(right-left)*i/4;
@@ -317,6 +309,7 @@ function trafficChart(paintCounters){
             let nearest=statsInterval*2;
             for(const point of samples){
                 if(point.time<viewEnd-windowMs || point.time>viewEnd)continue;
+                if(thermal && point.temperature==null)continue;
                 const distance=Math.abs(point.time-hoverTime);
                 if(distance<=nearest){
                     selected=point;
@@ -326,7 +319,7 @@ function trafficChart(paintCounters){
         }
         if(selected){
             const pointX=x(selected.time);
-            showSample(selected,pointX,y(Math.max(selected.rx,selected.tx)));
+            showSample(selected,pointX,y(thermal?selected.temperature:Math.max(selected.rx,selected.tx)));
             context.beginPath();
             context.strokeStyle='#92a9c1';
             context.moveTo(pointX,top);
@@ -344,109 +337,66 @@ function trafficChart(paintCounters){
             context.setLineDash(line.key==='tx'?[6,3]:[]);
             context.lineDashOffset=line.key==='tx'?dashOffset:0;
             context.beginPath();
-            context.moveTo(x(samples[0].time),y(samples[0][line.key]));
-            let before=samples[0], edge=before[line.key];
+            let before, edge;
             for(const point of samples){
+                const reading=point[line.key];
                 if(point.time>viewEnd){
-                    if(point!==before){
+                    if(before && point.breakBefore!==true && reading!=null){
                         const fraction=(viewEnd-before.time)/(point.time-before.time);
-                        edge=before[line.key]+(point[line.key]-before[line.key])*fraction;
-                    }
+                        edge=before[line.key]+(reading-before[line.key])*fraction;
+                        context.lineTo(right,y(edge));
+                    }else edge=null;
                     break;
                 }
+                edge=reading;
+                if(reading==null){
+                    before=null;
+                    continue;
+                }
+                if(before==null || point.breakBefore)context.moveTo(x(point.time),y(reading));
+                else context.lineTo(x(point.time),y(reading));
                 before=point;
-                edge=point[line.key];
-                if(point.breakBefore)context.moveTo(x(point.time),y(edge));
-                else context.lineTo(x(point.time),y(edge));
             }
-            context.lineTo(right,y(edge));
             context.stroke();
             context.beginPath();
             if(selected)context.arc(x(selected.time),y(selected[line.key]),3,0,Math.PI*2);
-            else context.arc(right,y(edge),3,0,Math.PI*2);
+            else if(edge!=null)context.arc(right,y(edge),3,0,Math.PI*2);
             context.fill();
         }
         context.restore();
     }
-    function setPaused(hidden){
-        paused=hidden;
-        if(paused){
-            cursor=undefined;
-            hideSample();
-            cancelAnimationFrame(frame);
-            frame=null;
-        }else schedule();
-    }
-    function updateScale(){
-        const peak=Math.max(4,...samples.map(point=>Math.max(point.rx,point.tx)));
-        const base=10**Math.floor(Math.log10(peak/4));
-        targetStep=base*[1,2,2.5,5,10].find(factor=>base*factor>=peak/4);
-        startStep=viewEnd==null?targetStep:step;
-        const latest=samples.at(-1);
-        for(const line of series)line.readout.textContent=latest?format(latest[line.key]):'—';
-    }
-    if(samples.length){
-        startEnd=samples.at(-1).time;
-        updateScale();
-    }
-    function appendSample(rx,tx,received,measured){
-        const previous=trafficHistory.previous;
-        if(previous && received<=previous.received)return;
-        // NAS timestamps exclude response latency from the rate calculation.
-        const elapsed=previous && (measured && previous.measured ? measured-previous.measured : received-previous.received);
-        const time=previous && elapsed>0 ? previous.time+elapsed : received;
-        const clock=sampleClock.format(measured || performance.timeOrigin+received);
-        if(previous && (elapsed>=windowMs || rx<previous.rx || tx<previous.tx)){
-            samples.length=0;
-            viewEnd=undefined;
-            dashOffset=0;
-            lastSelection=null;
-        }else if(previous && (elapsed<=0 || elapsed>6000)){
-            // Resume with a new baseline, leaving a gap for the unobserved interval.
-            viewEnd=undefined;
-            startEnd=time;
-            while(samples.length && samples[0].time<time-windowMs)samples.shift();
-        }else if(previous){
-            if(elapsed<100)return;
-            const rxRate=(rx-previous.rx)*8000/elapsed, txRate=(tx-previous.tx)*8000/elapsed;
-            if(samples.at(-1)?.time!==previous.time){
-                samples.push({time:previous.time,rx:rxRate,tx:txRate,clock:previous.clock,breakBefore:true});
+    function updateScale(reset){
+        const latest=samples.at(-1) ?? trafficHistory.previous;
+        if(thermal){
+            const readings=samples.map(point=>point.temperature).filter(Number.isFinite);
+            const current=latest?latest.temperature:state.Temperature;
+            if(current!=null)readings.push(current);
+            chart.hidden=readings.length===0;
+            if(chart.hidden){
+                hideSample();
+                return;
             }
-            samples.push({time,clock,rx:rxRate,tx:txRate});
-            startEnd=Math.max(previous.time-statsInterval,viewEnd ?? previous.time);
-            if(samples.at(-2).breakBefore)startEnd=previous.time;
-            // Keep the dash pattern aligned as points leave the left edge.
-            while(samples.length>2 && samples[1].time<startEnd-windowMs){
-                const removed=samples.shift();
-                const dx=(samples[0].time-removed.time)*(width-paddingRight-left)/windowMs;
-                const dy=(samples[0].tx-removed.tx)*(height-paddingBottom-top)/(4*step);
-                dashOffset=(dashOffset+Math.hypot(dx,dy))%9;
-            }
+            series[0].readout.textContent=current==null?'—':format(current);
+            const low=Math.min(...readings), high=Math.max(...readings);
+            targetStep=Math.max(2,Math.ceil((high-low+2)/4));
+            targetMinimum=Math.floor((high+low)/2)-2*targetStep;
+        }else{
+            const peak=Math.max(4,...samples.map(point=>Math.max(point.rx,point.tx)));
+            const base=10**Math.floor(Math.log10(peak/4));
+            targetStep=base*[1,2,2.5,5,10].find(factor=>base*factor>=peak/4);
+            for(const line of series)line.readout.textContent=samples.length?format(latest[line.key]):'—';
         }
-        trafficHistory.previous={time,received,measured,rx,tx,clock};
+        startStep=reset?targetStep:step;
+        startMinimum=reset?targetMinimum:minimum;
     }
-    function sample(stats,received,measured,history){
-        const rx=Number(stats.rx_bytes), tx=Number(stats.tx_bytes);
-        if(stats.rx_bytes==='' || stats.tx_bytes==='' || Number.isFinite(rx+tx)===false)return paintCounters(1);
-        if(history?.length && measured){
-            const previous=trafficHistory.previous;
-            if(samples.length===0 || previous?.measured==null || measured-previous.measured>=windowMs){
-                samples.length=0;
-                trafficHistory.previous=null;
-                dashOffset=0;
-            }
-            for(const point of history){
-                const age=measured-point.Time;
-                const lastTime=trafficHistory.previous?.measured;
-                if(age<statsInterval/2 || (lastTime!=null && point.Time-lastTime<statsInterval/2))continue;
-                appendSample(point.RX,point.TX,received-age,point.Time);
-            }
-            viewEnd=undefined;
-        }
-        appendSample(rx,tx,received,measured);
-        if(history?.length)startEnd=trafficHistory.previous.time;
-        updateScale();
-        schedule();
+    function shiftDash(removed,next){
+        const dx=(next.time-removed.time)*(width-paddingRight-left)/windowMs;
+        const dy=(next.tx-removed.tx)*(height-paddingBottom-top)/(4*step);
+        dashOffset=(dashOffset+Math.hypot(dx,dy))%9;
+    }
+    function clearSelection(){
+        cursor=undefined;
+        hideSample();
     }
     canvas.onpointermove=event=>{
         cursor=event.offsetY>=top && event.offsetY<=height-paddingBottom?event.offsetX:undefined;
@@ -466,9 +416,107 @@ function trafficChart(paintCounters){
         schedule();
     });
     resize.observe(canvas);
+    return {draw,updateScale,shiftDash,clearSelection,resetDash(){dashOffset=0;},disconnect(){resize.disconnect();}};
+}
+function trafficChart(paintCounters){
+    const {samples}=trafficHistory;
+    const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+    let frame, viewEnd, startEnd, paused=true;
+    const rates=statisticsPlot(false,schedule);
+    const temperature=statisticsPlot(true,schedule);
+    function schedule(){
+        if(paused===false && frame==null)frame=requestAnimationFrame(draw);
+    }
+    function draw(now){
+        frame=null;
+        const latest=samples.at(-1);
+        // Scroll to the latest sample without extrapolating future traffic.
+        const progress=latest && latest.time>=startEnd && reducedMotion.matches===false
+            ? Math.min(1,Math.max(0,(now-statsSampleTime)/statsInterval)) : 1;
+        if(latest){
+            viewEnd=startEnd+Math.max(0,latest.time-startEnd)*progress;
+        }
+        paintCounters(progress);
+        if(progress<1)schedule();
+        rates.draw(viewEnd,progress);
+        temperature.draw(viewEnd,progress);
+    }
+
+    function setPaused(hidden){
+        paused=hidden;
+        if(paused){
+            rates.clearSelection();
+            temperature.clearSelection();
+            cancelAnimationFrame(frame);
+            frame=null;
+        }else schedule();
+    }
+    function updateScale(){
+        rates.updateScale(viewEnd==null);
+        temperature.updateScale(viewEnd==null);
+    }
+    if(samples.length)startEnd=samples.at(-1).time;
+    updateScale();
+    function appendSample(rx,tx,received,measured,temperature){
+        const previous=trafficHistory.previous;
+        if(previous && received<=previous.received)return;
+        // NAS timestamps exclude response latency from the rate calculation.
+        const elapsed=previous && (measured && previous.measured ? measured-previous.measured : received-previous.received);
+        const time=previous && elapsed>0 ? previous.time+elapsed : received;
+        const clock=sampleClock.format(measured || performance.timeOrigin+received);
+        if(previous && (elapsed>=windowMs || rx<previous.rx || tx<previous.tx)){
+            samples.length=0;
+            viewEnd=undefined;
+            rates.resetDash();
+        }else if(previous && (elapsed<=0 || elapsed>6000)){
+            // Resume with a new baseline, leaving a gap for the unobserved interval.
+            viewEnd=undefined;
+            startEnd=time;
+            while(samples.length && samples[0].time<time-windowMs)samples.shift();
+        }else if(previous){
+            if(elapsed<100)return;
+            const rxRate=(rx-previous.rx)*8000/elapsed, txRate=(tx-previous.tx)*8000/elapsed;
+            if(samples.at(-1)?.time!==previous.time){
+                samples.push({time:previous.time,rx:rxRate,tx:txRate,clock:previous.clock,temperature:previous.temperature,breakBefore:true});
+            }
+            samples.push({time,clock,rx:rxRate,tx:txRate,temperature});
+            startEnd=Math.max(previous.time-statsInterval,viewEnd ?? previous.time);
+            if(samples.at(-2).breakBefore)startEnd=previous.time;
+            // Keep the dash pattern aligned as points leave the left edge.
+            while(samples.length>2 && samples[1].time<startEnd-windowMs){
+                const removed=samples.shift();
+                rates.shiftDash(removed,samples[0]);
+            }
+        }
+        trafficHistory.previous={time,received,measured,rx,tx,clock,temperature};
+    }
+    function sample(stats,received,measured,history){
+        const rx=Number(stats.rx_bytes), tx=Number(stats.tx_bytes);
+        if(stats.rx_bytes==='' || stats.tx_bytes==='' || Number.isFinite(rx+tx)===false)return paintCounters(1);
+        if(history?.length && measured){
+            const previous=trafficHistory.previous;
+            if(samples.length===0 || previous?.measured==null || measured-previous.measured>=windowMs){
+                samples.length=0;
+                trafficHistory.previous=null;
+                rates.resetDash();
+            }
+            for(const point of history){
+                const age=measured-point.Time;
+                const lastTime=trafficHistory.previous?.measured;
+                if(age<statsInterval/2 || (lastTime!=null && point.Time-lastTime<statsInterval/2))continue;
+                appendSample(point.RX,point.TX,received-age,point.Time,point.Temperature);
+            }
+            viewEnd=undefined;
+        }
+        appendSample(rx,tx,received,measured,state.Temperature);
+        if(history?.length)startEnd=trafficHistory.previous.time;
+        updateScale();
+        schedule();
+    }
     return {sample,setPaused,disconnect(){
         setPaused(true);
-        resize.disconnect();
+        rates.disconnect();
+        temperature.disconnect();
     }};
 }
 function statistics(){
@@ -507,7 +555,12 @@ function statistics(){
     }
     heading(t('Realtek counters'));
     const labels={rx_missed:t('Missed packets'),rx_crc_errors:t('CRC errors'),align_errors:t('Alignment errors'),rx_broadcast:t('Broadcast packets'),rx_multicast:t('Multicast packets'),rx_unicast:t('Unicast packets'),tx_aborted:t('Aborted transmissions'),tx_underrun:t('TX buffer underruns'),tx_single_collisions:t('Single collisions'),tx_multi_collisions:t('Multiple collisions')};
-    for(const [key,label] of Object.entries(labels))cells[key]=row(label,null);
+    const counters=node('dl',null,content,'realtek-counters');
+    for(const [key,label] of Object.entries(labels)){
+        const pair=node('div',null,counters);
+        node('dt',label,pair);
+        cells[key]=node('dd',null,pair);
+    }
     const info=hint(t('Totals since the interface started. Polling interval: 500 ms.'));
     const timestamp=node('span','',info);
     let visible=false, stopPolling, checkDrag;
@@ -534,6 +587,7 @@ function statistics(){
             const previousStats=state.Stats;
             state.Stats=snapshot.Stats;
             state.StatsTime=snapshot.StatsTime;
+            state.Temperature=snapshot.Temperature;
             state.Details['-S']=snapshot.Details['-S'];
             statsUpdatedAt=new Date(snapshot.StatsTime || response.receivedAt);
             statsSampleTime=response.receivedAt-performance.timeOrigin;
@@ -546,7 +600,7 @@ function statistics(){
     function startPolling(){
         const device={Name:state.Device.Name,Index:state.Device.Index};
         try{
-            const worker=new Worker('api.js?v=16');
+            const worker=new Worker('api.js?v=@VERSION@');
             worker.onmessage=event=>receive(event.data);
             worker.onerror=()=>{
                 worker.terminate();

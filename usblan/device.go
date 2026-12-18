@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,8 +25,9 @@ type device struct {
 	Persistent                                        bool
 }
 type status struct {
+	Temperature                                                                                                             *int     `json:",omitempty"`
 	Devices                                                                                                                 []device `json:",omitempty"`
-	Supported, SupportedEEE                                                                                                 map[string]int
+	Supported, SupportedEEE                                                                                                 map[string]uint64
 	SupportedWOL                                                                                                            string
 	Traffic                                                                                                                 []trafficSample `json:",omitempty"`
 	Device                                                                                                                  device
@@ -53,7 +53,7 @@ func run(program string, args ...string) (string, error) {
 
 func read(path string) string { b, _ := os.ReadFile(path); return strings.TrimSpace(string(b)) }
 func field(raw, key string) string {
-	for line := range strings.SplitSeq(raw, "\n") {
+	for _, line := range strings.Split(raw, "\n") {
 		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
 		if ok && k == key {
 			return strings.TrimSpace(v)
@@ -82,16 +82,28 @@ const driverPath = "/sys/bus/usb/drivers/r8152/"
 
 var interfaceName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 
+func (d device) networkPort() string {
+	if d.Bridge != "" {
+		return d.Bridge
+	}
+	return d.Name
+}
+
 func ports() []device {
 	paths, _ := filepath.Glob(driverPath + "*/net/*")
 	var devices []device
+	ovsEnabled := read("/usr/syno/etc/synoovs/ovs_reg.conf") != ""
 	for _, path := range paths {
 		name := filepath.Base(path)
 		index := read(path + "/ifindex")
 		if index == "" || !interfaceName.MatchString(name) || index != read(base+name+"/ifindex") {
 			continue
 		}
-		devices = append(devices, device{Name: name, Bridge: "ovs_" + name, Index: index})
+		d := device{Name: name, Index: index}
+		if ovsEnabled {
+			d.Bridge = "ovs_" + name
+		}
+		devices = append(devices, d)
 	}
 	return devices
 }
@@ -128,14 +140,14 @@ func identify(devices []device) {
 }
 
 var features = []string{"rx-checksumming", "tx-checksum-ipv4", "tx-checksum-ipv6", "tx-scatter-gather", "tx-scatter-gather-fraglist", "tx-tcp-segmentation", "tx-tcp6-segmentation", "generic-segmentation-offload", "generic-receive-offload", "rx-vlan-offload", "tx-vlan-offload", "tx-nocache-copy"}
-var modeBits = map[string]int{
+var modeBits = map[string]uint64{
 	"10baseT/Half": 1, "10baseT/Full": 2, "100baseT/Half": 4, "100baseT/Full": 8,
 	"1000baseT/Half": 16, "1000baseT/Full": 32, "10000baseT/Full": 4096,
 	"2500baseX/Full": 32768, "2500baseT/Full": 1 << 47, "5000baseT/Full": 1 << 48,
 }
 
-func linkModes(names string) map[string]int {
-	result := make(map[string]int)
+func linkModes(names string) map[string]uint64 {
+	result := make(map[string]uint64)
 	for _, name := range strings.Fields(names) {
 		if bit := modeBits[name]; bit != 0 {
 			result[name] = bit
@@ -144,17 +156,34 @@ func linkModes(names string) map[string]int {
 	return result
 }
 
-func modeMask(supported map[string]int) int {
-	mask := 0
+func modeMask(supported map[string]uint64) uint64 {
+	var mask uint64
 	for _, bit := range supported {
 		mask |= bit
 	}
 	return mask
 }
 
+func (d device) temperature() *int {
+	port := base + d.Name
+	if read(port+"/device/../power/runtime_status") == "suspended" {
+		return nil
+	}
+	parts := strings.Fields(read(port + "/rtl_adv/temperature"))
+	if len(parts) < 2 || (parts[1] != "℃" && parts[1] != "°C") {
+		return nil
+	}
+	celsius, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return nil
+	}
+	return &celsius
+}
+
 type trafficSample struct {
-	Time   int64
-	RX, TX uint64
+	Temperature *int `json:",omitempty"`
+	Time        int64
+	RX, TX      uint64
 }
 
 type trafficHistory struct {
@@ -177,9 +206,10 @@ func (h *trafficHistory) collect(ctx context.Context) {
 			path := base + d.Name + "/statistics/"
 			rx, rxErr := strconv.ParseUint(read(path+"rx_bytes"), 10, 64)
 			tx, txErr := strconv.ParseUint(read(path+"tx_bytes"), 10, 64)
+			temperature := d.temperature()
 			points := current[d.Index]
 			if rxErr == nil && txErr == nil && read(base+d.Name+"/ifindex") == d.Index {
-				points = record(points, trafficSample{Time: time.Now().UnixMilli(), RX: rx, TX: tx})
+				points = record(points, trafficSample{Time: time.Now().UnixMilli(), RX: rx, TX: tx, Temperature: temperature})
 			}
 			next[d.Index] = points
 		}
@@ -207,7 +237,7 @@ func record(points []trafficSample, point trafficSample) []trafficSample {
 func (h *trafficHistory) snapshot(d device) []trafficSample {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return slices.Clone(h.points[d.Index])
+	return append([]trafficSample(nil), h.points[d.Index]...)
 }
 
 func (d device) statistics() status {
@@ -217,13 +247,14 @@ func (d device) statistics() status {
 		s.Details["-S"] = err.Error()
 	} else {
 		s.Details["-S"] = raw
-		for line := range strings.SplitSeq(raw, "\n") {
+		for _, line := range strings.Split(raw, "\n") {
 			k, v, ok := strings.Cut(line, ":")
 			if ok && v != "" {
 				s.Stats[strings.TrimSpace(k)] = strings.TrimSpace(v)
 			}
 		}
 	}
+	s.Temperature = d.temperature()
 	s.StatsTime = time.Now().UnixMilli()
 	for _, key := range []string{"rx_bytes", "tx_bytes", "rx_dropped", "tx_dropped", "rx_crc_errors", "rx_packets", "tx_packets", "rx_errors", "tx_errors"} {
 		s.Stats[key] = read(base + d.Name + "/statistics/" + key)
@@ -233,7 +264,7 @@ func (d device) statistics() status {
 
 func (d device) info() (status, error) {
 	if d.USB == "" || !d.present() {
-		return status{}, fmt.Errorf("выбран другой сетевой порт")
+		return status{}, fmt.Errorf("A different network port is selected.")
 	}
 	s := d.statistics()
 	s.Factory = d.Factory
@@ -264,7 +295,7 @@ func (d device) info() (status, error) {
 			s.Supported = linkModes(modes(raw, "Supported link modes"))
 			if field(raw, "Auto-negotiation") == "on" {
 				if mask := modeMask(linkModes(s.Advertised)); mask > 0 {
-					current["mode"] = strconv.Itoa(mask)
+					current["mode"] = strconv.FormatUint(mask, 10)
 				}
 			} else {
 				current["mode"] = strings.TrimSuffix(s.Speed, "Mb/s") + strings.ToLower(s.Duplex)
@@ -297,7 +328,7 @@ func (d device) info() (status, error) {
 				current["eee"] = "off"
 			}
 			if mask := modeMask(linkModes(modes(raw, "Advertised EEE link modes"))); mask > 0 {
-				current["eeeAdv"] = strconv.Itoa(mask)
+				current["eeeAdv"] = strconv.FormatUint(mask, 10)
 			}
 		case "-k":
 			for _, key := range features {
@@ -311,18 +342,20 @@ func (d device) info() (status, error) {
 	current["mac"] = read(base + n + "/address")
 	current["mtu"] = read(base + n + "/mtu")
 	current["queue"] = read(base + n + "/tx_queue_len")
-	s.BridgeMAC = read(base + d.Bridge + "/address")
+	if d.Bridge != "" {
+		s.BridgeMAC = read(base + d.Bridge + "/address")
+	}
 	s.USBRate = read(d.USB + "/speed")
 	s.Power = read(d.USB + "/power/runtime_status")
 	for _, key := range []string{"control", "autosuspend_delay_ms", "wakeup"} {
 		current[key] = read(d.USB + "/power/" + key)
 	}
-	addr, _ := run(ip, "-o", "-4", "addr", "show", "dev", d.Bridge)
+	addr, _ := run(ip, "-o", "-4", "addr", "show", "dev", d.networkPort())
 	if parts := strings.Fields(addr); len(parts) >= 4 {
 		s.Address = parts[3]
 	}
-	routes, _ := run(ip, "route", "show", "dev", d.Bridge)
-	for route := range strings.SplitSeq(routes, "\n") {
+	routes, _ := run(ip, "route", "show", "dev", d.networkPort())
+	for _, route := range strings.Split(routes, "\n") {
 		if strings.HasPrefix(route, "default ") {
 			s.Gateway = route
 		}
@@ -333,7 +366,7 @@ func (d device) info() (status, error) {
 		}
 	}
 	if !d.present() {
-		return s, fmt.Errorf("выбран другой сетевой порт")
+		return s, fmt.Errorf("A different network port is selected.")
 	}
 	return s, nil
 }
@@ -353,7 +386,7 @@ func allowed(key, v string) bool {
 		case "10half", "10full", "100half", "100full":
 			return true
 		}
-		mask, err := strconv.Atoi(v)
+		mask, err := strconv.ParseUint(v, 10, 64)
 		return err == nil && mask > 0 && mask&^modeMask(modeBits) == 0
 	case "wol":
 		return regexp.MustCompile("^(d|p?u?m?b?g?)$").MatchString(v) && v != ""
@@ -374,7 +407,7 @@ func allowed(key, v string) bool {
 	case "debug":
 		return inRange(v, 0, 65535)
 	case "eeeAdv":
-		mask, err := strconv.Atoi(v)
+		mask, err := strconv.ParseUint(v, 10, 64)
 		return err == nil && mask > 0 && mask&^modeMask(modeBits) == 0
 	case "rxPause", "txPause", "eee":
 		return v == "off" || v == "on"
@@ -392,7 +425,7 @@ func validate(key string, options ...string) error {
 		if allowed(key, option) {
 			continue
 		}
-		return fmt.Errorf("недопустимое значение параметра %s", key)
+		return fmt.Errorf("Invalid value for %s.", key)
 	}
 	return nil
 }

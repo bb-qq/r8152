@@ -2,9 +2,9 @@
     'use strict';
     Ext.ns('SYNO.SDS.USBLan');
     const app = SYNO.SDS.USBLan;
-    const root = '/webman/3rdparty/USBLan/';
+    const root = '/webman/3rdparty/r8152/';
     const frame = suffix => ({
-        tag: 'iframe', title: 'USB LAN', src: root + 'index.html' + (suffix ? suffix + '&v=16' : '?v=16'),
+        tag: 'iframe', title: 'USB LAN', src: root + 'index.html' + (suffix ? suffix + '&v=@VERSION@' : '?v=@VERSION@'),
         style: 'border:0;width:100%;height:100%;display:block;background:white'
     });
     app.Application = Ext.extend(SYNO.SDS.AppInstance, {appWindowName: 'SYNO.SDS.USBLan.Window'});
