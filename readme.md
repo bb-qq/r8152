@@ -8,6 +8,8 @@ This is a Realtek USB ethernet driver package for Synology NAS devices.
 * RTL8159: 10Gbps
   * NOTE: USB 3.2 Gen2 support is available only on a limited number of Synology platforms, so you may not be able to utilize it on most models.
   
+On DSM 7.4 for the `r1000` platform, you can also [build the driver and the USB LAN app as a single SPK](#usb-lan-for-synology-dsm).
+
 You might also be interested in my other projects:
 * [AQC111U(5Gbps ethernet) driver package for Synology NASes](https://github.com/bb-qq/aqc111)
 * [UASP(USB Attached SCSI Protocol for external storage devices) driver package for Synology NASes](https://github.com/bb-qq/uas)
@@ -130,6 +132,44 @@ https://www.synology.com/en-us/knowledgebase/SRM/help/SRM/PkgManApp/install_buy
 You can configure the IP addresses and MTU of the added NICs from the DSM UI in the same way as the built-in NICs.
 
 Option: I recommend setting the MTU to 9000 and the SMB protocol version to v3 for better performance.
+
+## USB LAN for Synology DSM
+
+The optional **USB LAN** app lets DSM administrators configure the adapter and monitor traffic. Open it from the DSM main menu or select the **USB LAN** tab when editing the network interface. The app follows the DSM session language and uses the browser language if the session language is unavailable. It supports English and Russian, with English as the default.
+
+USB LAN discovers the network interfaces managed by the `r8152` driver. The same SPK works across adapter models and USB vendors. If several adapters are connected, use the selector in the app header. The DSM network settings tab follows the interface being edited. Refresh the app to detect newly connected adapters.
+
+The combined SPK targets DSM 7.4 on `r1000` systems (such as the Synology DS1522+) with kernel `4.4.302+` and Open vSwitch. See [driver installation](#how-to-install) for other supported platforms.
+
+### Adapter settings
+
+Use **Connection** to change or restore the MAC address, set the MTU and choose which link modes to advertise. After applying changes, check connectivity and confirm within 90 seconds. Otherwise, the service attempts to restore the previous settings.
+
+Available link modes, Wake-on-LAN and energy-saving options depend on what the adapter and kernel report. USB LAN keeps a separate traffic history for each interface. It uses the permanent MAC address reported at runtime to restore each adapter's settings after reconnecting. If that address is unavailable or shared by multiple connected adapters, settings are temporary and MAC editing is disabled.
+
+![USB LAN connection settings, including the MAC address, MTU and link modes](docs/screenshots/connection.png)
+
+| Power | Performance |
+| --- | --- |
+| [![Wake-on-LAN, USB power and Energy Efficient Ethernet](docs/screenshots/power.png)](docs/screenshots/power.png) | [![Receive buffers, flow control and hardware offloading](docs/screenshots/performance.png)](docs/screenshots/performance.png) |
+| **Statistics** | **Diagnostics** |
+| [![Receive and transmit rates, traffic counters and Realtek statistics](docs/screenshots/statistics.png)](docs/screenshots/statistics.png) | [![Driver version, USB bus, link modes and ethtool output](docs/screenshots/diagnostics.png)](docs/screenshots/diagnostics.png) |
+
+The NAS samples the receive and transmit byte counters every 500 ms and keeps the last minute in memory, even when you switch tabs. Hover over the chart to see the timestamp and both rates for a sample. The values above the chart continue to show the current rates. The **Bytes** row shows exact totals and rounded sizes in decimal units (1 KB = 1,000 bytes).
+
+The screenshots show real traffic measurements with example IP and MAC addresses.
+
+### Build and install the combined SPK
+
+1. On macOS with Docker, Go 1.26.3 and `sips`, run `./build.sh` from the repository root. The build writes the combined SPK to `dist/`. No adapter or MAC address is required at build time.
+2. Connect to the NAS through a built-in Ethernet port. Switching packages temporarily disconnects the USB interface. Back up `/usr/local/etc/usblan/profile*.json` and `/var/packages/r8152/etc/ifcfg-*` if present. If the standalone `r8152` package is installed, stop USB LAN, then stop and uninstall the standalone driver.
+3. Install the SPK manually in **Package Center** and start **USB LAN**. After installation and after each SPK update, activate the system services over SSH.
+
+   ```sh
+   sudo /var/packages/USBLan/scripts/activate
+   ```
+
+Before uninstalling the combined package, run `sudo /var/packages/USBLan/scripts/activate remove`. The NAS keeps the saved profiles.
 
 ## Performance test
 

@@ -1,0 +1,24 @@
+[Unit]
+Description=USB LAN settings for r8152 adapters
+PartOf=pkgctl-USBLan.service
+Requires=usblan-driver.service
+After=pkgctl-USBLan.service usblan-driver.service
+Requisite=pkgctl-USBLan.service
+ConditionPathExists=/var/packages/USBLan/enabled
+
+[Service]
+Type=simple
+User=root
+Group=usblan
+RuntimeDirectory=usblan
+RuntimeDirectoryMode=0755
+UMask=0077
+ExecStart=/usr/local/lib/usblan/usblan serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=pkgctl-USBLan.service

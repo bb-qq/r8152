@@ -1,0 +1,8 @@
+#!/bin/sh
+marker=/var/packages/USBLan/var/running
+case "$1" in
+    start) touch "$marker" ;;
+    stop) rm -f "$marker" ;;
+    status) [ -e "$marker" ] || exit 3 ;;
+    *) exit 0 ;;
+esac

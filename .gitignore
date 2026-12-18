@@ -1,3 +1,6 @@
 # autogen
 SynoBuildConf/depends
 conf/privilege
+
+/dist/
+/usblan/.factory-mac

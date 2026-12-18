@@ -1,0 +1,2 @@
+# Rule 51 replaces the RUN list, so apply the MAC while processing the event.
+ACTION=="add", SUBSYSTEM=="net", DRIVERS=="r8152", PROGRAM="/usr/local/lib/usblan/usblan before %k", ENV{USBLAN_PREPARED}="yes"

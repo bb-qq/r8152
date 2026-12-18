@@ -1,0 +1,86 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/syno/bin:/usr/syno/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+package=/var/packages/USBLan
+system=/etc/systemd/system
+root=/usr/local/lib/usblan
+config=/usr/local/etc/usblan
+legacy_rule=/usr/lib/udev/rules.d/49-usblan.rules
+if [ "$(id -u)" != 0 ]; then
+    echo "Запустите sudo /var/packages/USBLan/scripts/activate" >&2
+    exit 1
+fi
+if [ "${1:-}" = remove ]; then
+    systemctl stop usblan.service
+    systemctl stop usblan-driver.service
+    systemctl disable usblan.service
+    rm -f "$system/usblan.service" "$system/usblan-driver.service"
+    systemctl daemon-reload
+    rm -r "$root"
+    exit 0
+fi
+if [ "$#" != 0 ] || [ "$(uname -r)" != 4.4.302+ ] || [ -e /var/packages/r8152/INFO ]; then
+    echo "Проверьте версию ядра и отсутствие отдельного пакета r8152." >&2
+    exit 1
+fi
+id usblan >/dev/null
+# Stage files in a private directory and verify them against the root-owned manifest.
+manifest=$package/scripts/system.sha256
+[ "$(stat -c '%u' "$manifest")" = 0 ]
+stage=$(mktemp -d /usr/local/lib/.usblan.XXXXXXXX)
+trap 'rm -r "$stage"' EXIT
+cd "$stage"
+while read -r digest file; do
+    case "$file" in
+        usblan) source_path="$package/target/ui/api.cgi" ;;
+        *) source_path="$package/target/system/$file" ;;
+    esac
+    install -D -o root -g root -m 644 "$source_path" "$file"
+done < "$manifest"
+sha256sum -c "$manifest"
+chmod 755 usblan driver.sh r8152/scripts/start-stop-status
+install -d -o root -g root -m 700 "$config" "$config/r8152" /var/log/usblan
+ln -s "$config/r8152" r8152/etc
+mkdir r8152/var
+ln -s /var/log/usblan r8152/var/log
+
+# Only migrate the known rule from the standalone USB LAN package.
+if [ -f "$legacy_rule" ] && [ ! -L "$legacy_rule" ]; then
+    echo "72fb32d9fbf5d4488893d516fa23079083c4525a060037f2aace14d04476e2fc  $legacy_rule" | sha256sum -c -
+fi
+if [ -f "$config/profile.json" ] && [ -x "$root/usblan" ]; then
+    if previous=$("$root/usblan" info); then
+        printf '%s\n' "$previous" | "$stage/usblan" migrate
+    else
+        echo "Не удалось определить прежний адаптер. Профиль profile.json оставлен без изменений." >&2
+    fi
+fi
+if [ -f "$system/usblan.service" ]; then
+    systemctl stop usblan.service
+fi
+if [ -f "$system/usblan-driver.service" ]; then
+    systemctl stop usblan-driver.service
+fi
+if [ -d /sys/module/r8152 ]; then
+    echo "Другая служба уже загрузила r8152." >&2
+    exit 1
+fi
+if [ -f "$legacy_rule" ] && [ ! -L "$legacy_rule" ]; then
+    unlink "$legacy_rule"
+fi
+install -d -m 755 -o root -g root "$root"
+for file in usblan driver.sh r8152 rules; do
+    if [ -e "$root/$file" ]; then
+        mv "$root/$file" "$stage/previous-$file"
+    fi
+    mv "$file" "$root/$file"
+done
+install -m 644 usblan.service usblan-driver.service "$system/"
+systemctl daemon-reload
+systemctl enable usblan.service
+if ! systemctl is-active --quiet pkgctl-USBLan.service; then
+    synopkg start USBLan
+fi
+systemctl start usblan.service
+systemctl is-active usblan-driver.service
+systemctl is-active usblan.service

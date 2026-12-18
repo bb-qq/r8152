@@ -1,0 +1,14 @@
+[Unit]
+Description=USB LAN Realtek r8152 driver
+PartOf=pkgctl-USBLan.service
+After=pkgctl-USBLan.service
+Requisite=pkgctl-USBLan.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0022
+ExecStart=/usr/local/lib/usblan/driver.sh start
+ExecStop=/usr/local/lib/usblan/driver.sh stop
+TimeoutStartSec=120
+TimeoutStopSec=120
