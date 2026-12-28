@@ -282,6 +282,19 @@ count_usb_interfaces()
   ls -l /sys/class/net/ | grep /usb | wc -l
 }
 
+module_is_live()
+{
+  grep -q "^$1 .* Live " /proc/modules
+}
+
+load_dependency()
+{
+  if [ -e "${driver_root}/$1.ko" ] && ! module_is_live "$1"
+  then
+    /sbin/insmod "${driver_root}/$1.ko" || module_is_live "$1"
+  fi
+}
+
 mkdir -p "${log_root}"
 exec &> >(tee -a "${log_root}/start-stop-status.log")
 echo "----------"
@@ -291,6 +304,13 @@ echo $*
 
 case $1 in
   start)
+    # DSM may call start twice during boot. A failed second start triggers
+    # stop, which would unload the driver started by the first call (#655).
+    if module_is_live "$driver_name"
+    then
+      exit 0
+    fi
+
     if [ -e ${script_root}/apply-memory-setting ]
     then
       sh ${script_root}/apply-memory-setting
@@ -303,15 +323,14 @@ case $1 in
 
     initial_count=`count_usb_interfaces`
 
-    if [ -e ${driver_root}/mii.ko ]
+    load_dependency mii
+    load_dependency usbnet
+    if ! /sbin/insmod "${driver_root}/${driver_name}.ko"
     then
-      /sbin/insmod ${driver_root}/mii.ko
+      # Another start may have loaded it since the initial check.
+      module_is_live "$driver_name" && exit 0
+      exit 1
     fi
-    if [ -e ${driver_root}/usbnet.ko ]
-    then
-      /sbin/insmod ${driver_root}/usbnet.ko
-    fi
-    /sbin/insmod ${driver_root}/${driver_name}.ko
 
     if [ -r /usr/lib/udev/rules.d/51-usb-${driver_name}-net.rules ]
     then
