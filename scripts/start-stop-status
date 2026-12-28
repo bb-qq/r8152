@@ -17,6 +17,17 @@ apply_if_config()
   then
     ovs-vsctl set port $target_interface_name tag=$OVS_VLAN_ID
   fi
+  # rc.network's boot-time pass never sees this late-enumerating USB NIC,
+  # so replicate its IPV6INIT handling here.
+  if [ -e "/proc/sys/net/ipv6/conf/${target_interface_name}/disable_ipv6" ]
+  then
+    if [[ -v IPV6INIT ]] && [ "$IPV6INIT" = "off" ]
+    then
+      echo 1 > /proc/sys/net/ipv6/conf/${target_interface_name}/disable_ipv6
+    else
+      echo 0 > /proc/sys/net/ipv6/conf/${target_interface_name}/disable_ipv6
+    fi
+  fi
   if [[ ! -v BOOTPROTO ]] || [ "$BOOTPROTO" = "dhcp" ]
   then
     synonet --dhcp $target_interface_name || true
@@ -48,6 +59,90 @@ apply_if_config()
       fi
     fi
   fi
+}
+
+save_vlan_interfaces()
+{
+  interface_name=$1
+  config_dir=/etc/sysconfig/network-scripts
+
+  # Drop stale saved configs whose live counterpart is gone.
+  for saved_config in ${package_root}/etc/ifcfg-${interface_name}.*
+  do
+    [ -f "$saved_config" ] || continue
+    saved_if_name=$(basename "$saved_config" | sed 's/^ifcfg-//')
+    if [ ! -f "${config_dir}/ifcfg-${saved_if_name}" ]
+    then
+      rm -f "$saved_config"
+    fi
+  done
+
+  for vlan_config in ${config_dir}/ifcfg-${interface_name}.*
+  do
+    [ -f "$vlan_config" ] || continue
+    vlan_if_name=$(basename "$vlan_config" | sed 's/^ifcfg-//')
+    cp "$vlan_config" "${package_root}/etc/ifcfg-${vlan_if_name}"
+    # Only needed if the parent is still up (e.g. plain module reload).
+    if [ -e "/sys/class/net/${vlan_if_name}" ]
+    then
+      ip link delete "$vlan_if_name" 2>/dev/null || true
+    fi
+  done
+}
+
+restore_vlan_interfaces()
+{
+  interface_name=$1
+  config_dir=/etc/sysconfig/network-scripts
+
+  # Skip if this parent is itself OVS-enslaved; VLAN tagging there is
+  # OVS's own OVS_VLAN_ID mechanism (see apply_if_config).
+  if [ -e "/sys/class/net/ovs_${interface_name}" ]
+  then
+    return 0
+  fi
+
+  for vlan_config in ${package_root}/etc/ifcfg-${interface_name}.*
+  do
+    [ -f "$vlan_config" ] || continue
+    vlan_if_name=$(basename "$vlan_config" | sed 's/^ifcfg-//')
+
+    # Read VLAN_ROW_DEVICE/VLAN_ID from the file, same as rc.network does.
+    unset VLAN_ROW_DEVICE VLAN_ID
+    eval $(grep "^VLAN_ROW_DEVICE=" "$vlan_config")
+    eval $(grep "^VLAN_ID=" "$vlan_config")
+    if [ -z "${VLAN_ROW_DEVICE:-}" ] || [ -z "${VLAN_ID:-}" ]
+    then
+      continue
+    fi
+
+    cp "$vlan_config" "${config_dir}/ifcfg-${vlan_if_name}"
+
+    if [ ! -e "/sys/class/net/${vlan_if_name}" ]
+    then
+      modprobe 8021q 2>/dev/null || true
+      if ! ip link add link "$VLAN_ROW_DEVICE" name "$vlan_if_name" type vlan id "$VLAN_ID"
+      then
+        echo "Failed to create VLAN interface ${vlan_if_name}, skipping"
+        continue
+      fi
+    fi
+
+    if ! ifconfig "$vlan_if_name" up
+    then
+      echo "Failed to bring up ${vlan_if_name}, skipping"
+      continue
+    fi
+
+    (
+      unset BOOTPROTO IPADDR NETMASK OVS_VLAN_ID
+      if [ -r "${config_dir}/ifcfg-${vlan_if_name}" ]
+      then
+        source "${config_dir}/ifcfg-${vlan_if_name}"
+      fi
+      apply_if_config "$vlan_if_name"
+    ) || echo "Failed to configure ${vlan_if_name}"
+  done
 }
 
 is_ovs_enable()
@@ -120,6 +215,7 @@ set_interfaces()
   if [ -n ${target_interface_name} ] && [ ! -e "/sys/class/net/${target_interface_name}" ] && [ "$action" = "down" ]
   then
     echo "${target_interface_name} is already detached."
+    save_vlan_interfaces ${target_interface_name}
     set_ovs_interface ${target_interface_name} down
     return 0
   fi
@@ -147,9 +243,13 @@ set_interfaces()
     then
       config_file=/etc/sysconfig/network-scripts/ifcfg-$interface_name
       config_storage_location=$package_root/etc/ifcfg-$interface_name
-      if [ -f "$config_file" ] && [ "$action" = "down" ]
+      if [ "$action" = "down" ]
       then
-        cp $config_file $config_storage_location
+        save_vlan_interfaces $interface_name
+        if [ -f "$config_file" ]
+        then
+          cp $config_file $config_storage_location
+        fi
       elif [ "$action" = "up" ] && [ -f "$config_storage_location" ]
       then
         cp $config_storage_location $config_file
@@ -169,6 +269,11 @@ set_interfaces()
         apply_if_config $interface_name
       fi
 
+      if [ "$action" = "up" ]
+      then
+        restore_vlan_interfaces $interface_name
+      fi
+
       if [ "$action" = "up" ] && [ -e ${script_root}/apply-private-flags ]
       then
         sh ${script_root}/apply-private-flags $interface_name
@@ -182,6 +287,19 @@ count_usb_interfaces()
   ls -l /sys/class/net/ | grep /usb | wc -l
 }
 
+module_is_live()
+{
+  grep -q "^$1 .* Live " /proc/modules
+}
+
+load_dependency()
+{
+  if [ -e "${driver_root}/$1.ko" ] && ! module_is_live "$1"
+  then
+    /sbin/insmod "${driver_root}/$1.ko" || module_is_live "$1"
+  fi
+}
+
 mkdir -p "${log_root}"
 exec &> >(tee -a "${log_root}/start-stop-status.log")
 echo "----------"
@@ -191,6 +309,13 @@ echo $*
 
 case $1 in
   start)
+    # DSM may call start twice during boot. A failed second start triggers
+    # stop, which would unload the driver started by the first call (#655).
+    if module_is_live "$driver_name"
+    then
+      exit 0
+    fi
+
     if [ -e ${script_root}/apply-memory-setting ]
     then
       sh ${script_root}/apply-memory-setting
@@ -203,14 +328,8 @@ case $1 in
 
     initial_count=`count_usb_interfaces`
 
-    if [ -e ${driver_root}/mii.ko ]
-    then
-      /sbin/insmod ${driver_root}/mii.ko
-    fi
-    if [ -e ${driver_root}/usbnet.ko ]
-    then
-      /sbin/insmod ${driver_root}/usbnet.ko
-    fi
+    load_dependency mii
+    load_dependency usbnet
     if [ -x "$usblan_control" ]
     then
       if "$usblan_control" start
@@ -221,7 +340,16 @@ case $1 in
         echo "USB LAN service unavailable. Continuing driver startup." >&2
       fi
     fi
-    /sbin/insmod ${driver_root}/${driver_name}.ko
+    if ! /sbin/insmod "${driver_root}/${driver_name}.ko"
+    then
+      # Another start may have loaded it since the initial check.
+      if module_is_live "$driver_name"
+      then
+        trap - EXIT
+        exit 0
+      fi
+      exit 1
+    fi
     trap - EXIT
 
     if [ -r /usr/lib/udev/rules.d/51-usb-${driver_name}-net.rules ]
