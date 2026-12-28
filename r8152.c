@@ -32,6 +32,9 @@
 #include <linux/acpi.h>
 #include <linux/pci.h>
 #include "compatibility.h"
+#ifdef CONFIG_SYNO_RTD129X
+#include "rtd1296_usb_quirks.h"
+#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,10)
 #include <net/gso.h>
@@ -34533,6 +34536,10 @@ static int rtl8152_probe(struct usb_interface *intf,
 		dev_err(&intf->dev, "USB reset fails, errno = %d\n", ret);
 		return ret;
 	}
+
+#ifdef CONFIG_SYNO_RTD129X
+	rtl_rtd129x_disable_ss_park_mode(udev);
+#endif
 
 	netdev = alloc_etherdev(sizeof(struct r8152));
 	if (!netdev) {
