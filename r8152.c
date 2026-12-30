@@ -31547,6 +31547,18 @@ int rtl8152_get_settings(struct net_device *netdev, struct ethtool_cmd *cmd)
 				cmd->lp_advertising |=
 					ADVERTISED_1000baseT_Full;
 		}
+
+		if (tp->support_2500full) {
+			u16 stat10g;
+
+			ret = ocp_reg_read(tp, OCP_10GBT_STAT, &stat10g);
+			if (ret < 0)
+				goto out1;
+
+			if (stat10g & MDIO_AN_10GBT_STAT_LP2_5G)
+				cmd->lp_advertising |=
+					ADVERTISED_2500baseX_Full;
+		}
 	} else {
 		cmd->lp_advertising = 0;
 	}
